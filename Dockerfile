@@ -8,17 +8,21 @@ RUN mvn -B -q dependency:go-offline
 
 COPY src ./src
 # maven.test.skip skips compiling AND running tests (faster, less memory)
-RUN mvn -B -q clean package -Dmaven.test.skip=true
+RUN mvn -B -q clean package -Dmaven.test.skip=true && \
+    java -Djarmode=layertools -jar target/*.jar extract --destination target/extracted
 
 # ---------- Run stage ----------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=build /app/target/*.jar app.jar
+COPY --from=build /app/target/extracted/dependencies/ ./
+COPY --from=build /app/target/extracted/spring-boot-loader/ ./
+COPY --from=build /app/target/extracted/snapshot-dependencies/ ./
+COPY --from=build /app/target/extracted/application/ ./
 
 ENV SPRING_PROFILE=prod
-# Keep memory within Render's free-tier 512 MB limit
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1"
+# Keep memory well within Render's free-tier 512 MB limit and speed up cold boot
+ENV JAVA_OPTS="-Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom"
 
 EXPOSE 8080
 # Render provides $PORT; the app reads it via server.port=${PORT:8080}
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

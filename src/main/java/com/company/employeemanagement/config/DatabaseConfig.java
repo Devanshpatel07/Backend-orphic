@@ -52,6 +52,8 @@ public class DatabaseConfig {
         ds.setPassword(info.password);
         ds.setDriverClassName(info.driverClassName);
         ds.setConnectionTimeout(30000);
+        ds.setMinimumIdle(1);
+        ds.setInitializationFailTimeout(60000);
         return ds;
     }
 
@@ -62,6 +64,7 @@ public class DatabaseConfig {
             if (info.dialect != null && !info.dialect.isBlank()) {
                 hibernateProperties.put("hibernate.dialect", info.dialect);
             }
+            hibernateProperties.put("hibernate.temp.use_jdbc_metadata_defaults", false);
         };
     }
 
@@ -81,67 +84,85 @@ public class DatabaseConfig {
 
         String dbHost = getFirstNonBlank(
                 env.getProperty("DB_HOST"),
-                env.getProperty("MYSQLHOST")
+                env.getProperty("MYSQLHOST"),
+                env.getProperty("PGHOST")
         );
 
-        // In case someone passed the full URL into DB_HOST
+        // In case someone passed the full URL into DB_HOST / PGHOST
         if ((rawUrl == null || rawUrl.isBlank()) && dbHost != null && (dbHost.contains("://") || dbHost.contains("@"))) {
             rawUrl = dbHost;
             dbHost = null;
         }
 
+        boolean hasPgHost = env.getProperty("PGHOST") != null && !env.getProperty("PGHOST").isBlank();
+
         String fallbackUsername = getFirstNonBlank(
                 env.getProperty("DB_USERNAME"),
                 env.getProperty("DB_USER"),
                 env.getProperty("MYSQLUSER"),
-                "root"
+                env.getProperty("PGUSER"),
+                hasPgHost ? "postgres" : "root"
         );
 
         String fallbackPassword = getFirstNonBlank(
                 env.getProperty("DB_PASSWORD"),
                 env.getProperty("MYSQLPASSWORD"),
+                env.getProperty("PGPASSWORD"),
                 "Devansh@2004"
         );
 
         String fallbackPort = getFirstNonBlank(
                 env.getProperty("DB_PORT"),
                 env.getProperty("MYSQLPORT"),
-                "3306"
+                env.getProperty("PGPORT"),
+                hasPgHost ? "5432" : "3306"
         );
 
         String fallbackDbName = getFirstNonBlank(
                 env.getProperty("DB_NAME"),
                 env.getProperty("MYSQLDATABASE"),
+                env.getProperty("PGDATABASE"),
                 "employee_management"
         );
 
         if (rawUrl != null && !rawUrl.isBlank()) {
-            parseDatabaseUrl(rawUrl.trim(), fallbackUsername, fallbackPassword, fallbackDbName, info);
+            parseDatabaseUrl(stripQuotes(rawUrl), fallbackUsername, fallbackPassword, fallbackDbName, info);
         } else {
-            String host = (dbHost != null && !dbHost.isBlank()) ? dbHost.trim() : "localhost";
+            String host = (dbHost != null && !dbHost.isBlank()) ? stripQuotes(dbHost) : "localhost";
+            int defaultPort = hasPgHost ? 5432 : 3306;
             int port;
             try {
-                port = Integer.parseInt(fallbackPort.trim());
+                port = Integer.parseInt(stripQuotes(fallbackPort));
             } catch (Exception e) {
-                port = 3306;
+                port = defaultPort;
             }
-            String db = (fallbackDbName != null && !fallbackDbName.isBlank()) ? fallbackDbName.trim() : "employee_management";
+            String db = (fallbackDbName != null && !fallbackDbName.isBlank()) ? stripQuotes(fallbackDbName) : "employee_management";
 
             info.username = fallbackUsername;
             info.password = fallbackPassword;
-            info.driverClassName = "com.mysql.cj.jdbc.Driver";
-            info.dialect = "org.hibernate.dialect.MySQLDialect";
-
-            if ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)) {
+            if (hasPgHost) {
+                info.driverClassName = "org.postgresql.Driver";
+                info.dialect = "org.hibernate.dialect.PostgreSQLDialect";
+                boolean isLocal = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
                 info.jdbcUrl = String.format(
-                        "jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
-                        host, port, db
+                        "jdbc:postgresql://%s:%d/%s?%sconnectTimeout=15&socketTimeout=30",
+                        host, port, db, isLocal ? "" : "sslmode=prefer&"
                 );
             } else {
-                info.jdbcUrl = String.format(
-                        "jdbc:mysql://%s:%d/%s?serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
-                        host, port, db
-                );
+                info.driverClassName = "com.mysql.cj.jdbc.Driver";
+                info.dialect = "org.hibernate.dialect.MySQLDialect";
+
+                if ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)) {
+                    info.jdbcUrl = String.format(
+                            "jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true&connectTimeout=15000&socketTimeout=30000",
+                            host, port, db
+                    );
+                } else {
+                    info.jdbcUrl = String.format(
+                            "jdbc:mysql://%s:%d/%s?sslMode=PREFERRED&serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true&connectTimeout=15000&socketTimeout=30000",
+                            host, port, db
+                    );
+                }
             }
         }
 
@@ -149,7 +170,7 @@ public class DatabaseConfig {
     }
 
     public static void parseDatabaseUrl(String rawUrl, String defaultUser, String defaultPass, String defaultDb, ResolvedDbInfo info) {
-        String cleanUrl = rawUrl;
+        String cleanUrl = stripQuotes(rawUrl);
         boolean wasJdbc = cleanUrl.startsWith("jdbc:");
         if (wasJdbc) {
             cleanUrl = cleanUrl.substring(5);
@@ -228,38 +249,78 @@ public class DatabaseConfig {
                 dbName = defaultDb;
             }
 
+            boolean isLocal = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
+
             if (isPostgres) {
-                info.jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + dbName;
-                if (query != null && !query.isBlank()) {
-                    info.jdbcUrl += "?" + query;
+                StringBuilder pgUrl = new StringBuilder("jdbc:postgresql://")
+                        .append(host).append(':').append(port).append('/').append(dbName);
+                StringBuilder q = new StringBuilder(query != null ? query : "");
+                if (!isLocal && !q.toString().contains("sslmode")) {
+                    appendQueryParam(q, "sslmode=prefer");
                 }
+                if (!q.toString().contains("connectTimeout")) {
+                    appendQueryParam(q, "connectTimeout=15");
+                }
+                if (!q.toString().contains("socketTimeout")) {
+                    appendQueryParam(q, "socketTimeout=30");
+                }
+                if (!q.isEmpty()) {
+                    pgUrl.append('?').append(q);
+                }
+                info.jdbcUrl = pgUrl.toString();
             } else {
-                info.jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName;
-                if (query != null && !query.isBlank()) {
-                    info.jdbcUrl += "?" + query;
-                    if (!query.contains("serverTimezone")) {
-                        info.jdbcUrl += "&serverTimezone=UTC";
-                    }
-                    if (!query.contains("allowPublicKeyRetrieval")) {
-                        info.jdbcUrl += "&allowPublicKeyRetrieval=true";
-                    }
-                } else {
-                    if ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)) {
-                        info.jdbcUrl += "?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true";
-                    } else {
-                        info.jdbcUrl += "?serverTimezone=UTC&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true";
-                    }
+                String normalizedQuery = query != null ? query.replace("ssl-mode=", "sslMode=") : "";
+                StringBuilder myUrl = new StringBuilder("jdbc:mysql://")
+                        .append(host).append(':').append(port).append('/').append(dbName);
+                StringBuilder q = new StringBuilder(normalizedQuery);
+                if (!q.toString().contains("sslMode") && !q.toString().contains("useSSL")) {
+                    appendQueryParam(q, isLocal ? "useSSL=false" : "sslMode=PREFERRED");
                 }
+                if (!q.toString().contains("serverTimezone")) {
+                    appendQueryParam(q, "serverTimezone=UTC");
+                }
+                if (!q.toString().contains("allowPublicKeyRetrieval")) {
+                    appendQueryParam(q, "allowPublicKeyRetrieval=true");
+                }
+                if (!q.toString().contains("createDatabaseIfNotExist")) {
+                    appendQueryParam(q, "createDatabaseIfNotExist=true");
+                }
+                if (!q.toString().contains("connectTimeout")) {
+                    appendQueryParam(q, "connectTimeout=15000");
+                }
+                if (!q.toString().contains("socketTimeout")) {
+                    appendQueryParam(q, "socketTimeout=30000");
+                }
+                myUrl.append('?').append(q);
+                info.jdbcUrl = myUrl.toString();
             }
         } else {
             info.username = defaultUser;
             info.password = defaultPass;
-            if (rawUrl.startsWith("jdbc:")) {
-                info.jdbcUrl = rawUrl;
+            if (cleanUrl.startsWith("jdbc:") || rawUrl.startsWith("jdbc:")) {
+                info.jdbcUrl = stripQuotes(rawUrl);
             } else {
-                info.jdbcUrl = (isPostgres ? "jdbc:postgresql://" : "jdbc:mysql://") + rawUrl;
+                info.jdbcUrl = (isPostgres ? "jdbc:postgresql://" : "jdbc:mysql://") + cleanUrl;
             }
         }
+    }
+
+    private static void appendQueryParam(StringBuilder queryBuilder, String param) {
+        if (!queryBuilder.isEmpty()) {
+            queryBuilder.append('&');
+        }
+        queryBuilder.append(param);
+    }
+
+    private static String stripQuotes(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.length() >= 2 &&
+                ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) ||
+                 (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+            return trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return trimmed;
     }
 
     private static String safeDecode(String value) {
@@ -274,7 +335,7 @@ public class DatabaseConfig {
         if (values == null) return null;
         for (String v : values) {
             if (v != null && !v.isBlank()) {
-                return v;
+                return v.trim();
             }
         }
         return null;

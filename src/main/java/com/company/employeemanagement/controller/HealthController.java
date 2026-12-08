@@ -5,24 +5,33 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/health")
 @RequiredArgsConstructor
 @Tag(name = "Health", description = "Health check endpoint")
 public class HealthController {
 
-    private final JdbcTemplate jdbcTemplate;
+    private final DataSource dataSource;
 
-    @GetMapping
+    @GetMapping({"/", "/health"})
+    @Operation(summary = "Fast liveness check for load balancers and wake-up pings")
+    public ResponseEntity<Map<String, Object>> rootHealth() {
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("status", "UP");
+        info.put("application", "Employee Management System");
+        info.put("timestamp", LocalDateTime.now().toString());
+        return ResponseEntity.ok(info);
+    }
+
+    @GetMapping("/api/health")
     @Operation(summary = "Application health check")
     public ResponseEntity<ApiResponse<Map<String, Object>>> health() {
         Map<String, Object> info = new LinkedHashMap<>();
@@ -31,9 +40,8 @@ public class HealthController {
         info.put("application", "Employee Management System");
         info.put("version", "1.0.0");
 
-        try {
-            jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-            info.put("database", "CONNECTED");
+        try (Connection conn = dataSource.getConnection()) {
+            info.put("database", conn.isValid(3) ? "CONNECTED" : "DISCONNECTED");
         } catch (Exception e) {
             info.put("database", "DISCONNECTED");
             info.put("databaseError", e.getMessage());

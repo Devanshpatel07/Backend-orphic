@@ -17,6 +17,19 @@ public class DbSchemaPatcher implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
+        try {
+            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS _schema_patch_version (patch_name VARCHAR(100) PRIMARY KEY)");
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM _schema_patch_version WHERE patch_name = 'v2_leave_type_schema'",
+                    Integer.class
+            );
+            if (count != null && count > 0) {
+                return;
+            }
+        } catch (Exception e) {
+            log.debug("Patch version check notice: {}", e.getMessage());
+        }
+
         log.info("Executing DB Schema patch for leave_requests.leave_type column...");
 
         // Try MySQL syntax: MODIFY COLUMN to VARCHAR(50)
@@ -39,12 +52,12 @@ public class DbSchemaPatcher implements CommandLineRunner {
             }
         }
 
-        // Try modifying ENUM if table column is MySQL ENUM
         try {
-            jdbcTemplate.execute("ALTER TABLE leave_requests MODIFY COLUMN leave_type ENUM('CASUAL', 'SICK', 'EARNED', 'UNPAID', 'WORK_FROM_HOME', 'OTHER') NOT NULL");
-            log.info("ALTER TABLE leave_requests MODIFY COLUMN leave_type ENUM(...) succeeded.");
+            jdbcTemplate.execute("INSERT INTO _schema_patch_version (patch_name) VALUES ('v2_leave_type_schema') ON DUPLICATE KEY UPDATE patch_name = patch_name");
         } catch (Exception e) {
-            log.debug("Notice on ENUM alter: {}", e.getMessage());
+            try {
+                jdbcTemplate.execute("INSERT INTO _schema_patch_version (patch_name) VALUES ('v2_leave_type_schema') ON CONFLICT DO NOTHING");
+            } catch (Exception ignored) {}
         }
     }
 }
