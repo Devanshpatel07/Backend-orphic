@@ -51,9 +51,9 @@ public class DatabaseConfig {
         ds.setUsername(info.username);
         ds.setPassword(info.password);
         ds.setDriverClassName(info.driverClassName);
-        ds.setConnectionTimeout(30000);
+        ds.setConnectionTimeout(15000);
         ds.setMinimumIdle(1);
-        ds.setInitializationFailTimeout(60000);
+        ds.setInitializationFailTimeout(15000);
         return ds;
     }
 
@@ -188,6 +188,9 @@ public class DatabaseConfig {
         if (!inRailway && info.jdbcUrl != null && info.jdbcUrl.contains(".railway.internal")) {
             log.error("Resolved JDBC target [{}] uses Railway's internal-only DNS and cannot be reached from external hosts like Render. Set MYSQL_PUBLIC_URL or Railway's Public Networking host/port.", maskJdbcUrl(info.jdbcUrl));
         }
+        if (info.jdbcUrl != null && info.jdbcUrl.matches(".*://db\\.[a-z0-9]+\\.supabase\\.co(:|/|$|\\?).*")) {
+            log.warn("Resolved JDBC target [{}] uses Supabase's Direct Connection (IPv6-only). On Railway/Render this often fails to connect; switch to Supabase 'Session pooler' (pooler.supabase.com:5432).", maskJdbcUrl(info.jdbcUrl));
+        }
 
         return info;
     }
@@ -286,6 +289,9 @@ public class DatabaseConfig {
                 }
                 if (!q.toString().contains("socketTimeout")) {
                     appendQueryParam(q, "socketTimeout=30");
+                }
+                if (port == 6543 && !q.toString().contains("prepareThreshold")) {
+                    appendQueryParam(q, "prepareThreshold=0");
                 }
                 if (!q.isEmpty()) {
                     pgUrl.append('?').append(q);
