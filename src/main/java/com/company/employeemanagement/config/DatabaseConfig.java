@@ -53,9 +53,9 @@ public class DatabaseConfig {
         ds.setUsername(info.username);
         ds.setPassword(info.password);
         ds.setDriverClassName(info.driverClassName);
-        ds.setConnectionTimeout(15000);
+        ds.setConnectionTimeout(30000);
         ds.setMinimumIdle(1);
-        ds.setInitializationFailTimeout(15000);
+        ds.setInitializationFailTimeout(30000);
         return ds;
     }
 
@@ -66,7 +66,10 @@ public class DatabaseConfig {
             if (info.dialect != null && !info.dialect.isBlank()) {
                 hibernateProperties.put("hibernate.dialect", info.dialect);
             }
-            hibernateProperties.put("hibernate.temp.use_jdbc_metadata_defaults", false);
+            hibernateProperties.put("hibernate.hbm2ddl.jdbc_metadata_extraction_strategy", "individually");
+            if ("org.hibernate.dialect.PostgreSQLDialect".equals(info.dialect)) {
+                hibernateProperties.put("hibernate.default_schema", extractPostgresSchema(info.jdbcUrl));
+            }
         };
     }
 
@@ -187,11 +190,7 @@ public class DatabaseConfig {
             if (hasPgHost) {
                 info.driverClassName = "org.postgresql.Driver";
                 info.dialect = "org.hibernate.dialect.PostgreSQLDialect";
-                boolean isLocal = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
-                info.jdbcUrl = String.format(
-                        "jdbc:postgresql://%s:%d/%s?%sconnectTimeout=15&socketTimeout=30",
-                        host, port, db, isLocal ? "" : "sslmode=prefer&"
-                );
+                info.jdbcUrl = buildPostgresJdbcUrl(host, port, db, null);
             } else {
                 info.driverClassName = "com.mysql.cj.jdbc.Driver";
                 info.dialect = "org.hibernate.dialect.MySQLDialect";
@@ -315,25 +314,7 @@ public class DatabaseConfig {
             boolean isLocal = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
 
             if (isPostgres) {
-                StringBuilder pgUrl = new StringBuilder("jdbc:postgresql://")
-                        .append(host).append(':').append(port).append('/').append(dbName);
-                StringBuilder q = new StringBuilder(query != null ? query : "");
-                if (!isLocal && !q.toString().contains("sslmode")) {
-                    appendQueryParam(q, "sslmode=prefer");
-                }
-                if (!q.toString().contains("connectTimeout")) {
-                    appendQueryParam(q, "connectTimeout=15");
-                }
-                if (!q.toString().contains("socketTimeout")) {
-                    appendQueryParam(q, "socketTimeout=30");
-                }
-                if (port == 6543 && !q.toString().contains("prepareThreshold")) {
-                    appendQueryParam(q, "prepareThreshold=0");
-                }
-                if (!q.isEmpty()) {
-                    pgUrl.append('?').append(q);
-                }
-                info.jdbcUrl = pgUrl.toString();
+                info.jdbcUrl = buildPostgresJdbcUrl(host, port, dbName, query);
             } else {
                 String normalizedQuery = query != null ? query.replace("ssl-mode=", "sslMode=") : "";
                 StringBuilder myUrl = new StringBuilder("jdbc:mysql://")
@@ -369,6 +350,50 @@ public class DatabaseConfig {
                 info.jdbcUrl = (isPostgres ? "jdbc:postgresql://" : "jdbc:mysql://") + cleanUrl;
             }
         }
+    }
+
+    private static String buildPostgresJdbcUrl(String host, int port, String dbName, String query) {
+        boolean isLocal = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
+        StringBuilder pgUrl = new StringBuilder("jdbc:postgresql://")
+                .append(host).append(':').append(port).append('/').append(dbName);
+        StringBuilder q = new StringBuilder(query != null ? query : "");
+        if (!isLocal && !q.toString().contains("sslmode")) {
+            appendQueryParam(q, "sslmode=prefer");
+        }
+        if (!q.toString().contains("currentSchema")) {
+            appendQueryParam(q, "currentSchema=public");
+        }
+        if (!q.toString().contains("connectTimeout")) {
+            appendQueryParam(q, "connectTimeout=30");
+        }
+        if (!q.toString().contains("socketTimeout")) {
+            appendQueryParam(q, "socketTimeout=60");
+        }
+        if (!q.toString().contains("tcpKeepAlive")) {
+            appendQueryParam(q, "tcpKeepAlive=true");
+        }
+        if (port == 6543 && !q.toString().contains("prepareThreshold")) {
+            appendQueryParam(q, "prepareThreshold=0");
+        }
+        if (!q.isEmpty()) {
+            pgUrl.append('?').append(q);
+        }
+        return pgUrl.toString();
+    }
+
+    private static String extractPostgresSchema(String jdbcUrl) {
+        if (jdbcUrl != null) {
+            int idx = jdbcUrl.indexOf("currentSchema=");
+            if (idx != -1) {
+                String rest = jdbcUrl.substring(idx + "currentSchema=".length());
+                int amp = rest.indexOf('&');
+                String schema = (amp != -1 ? rest.substring(0, amp) : rest).trim();
+                if (!schema.isEmpty()) {
+                    return schema;
+                }
+            }
+        }
+        return "public";
     }
 
     private static void appendQueryParam(StringBuilder queryBuilder, String param) {
