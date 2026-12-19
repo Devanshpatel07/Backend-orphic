@@ -71,16 +71,30 @@ public class DatabaseConfig {
     public ResolvedDbInfo resolveDbInfo() {
         ResolvedDbInfo info = new ResolvedDbInfo();
 
-        // Check common database URL environment variables (Render, Heroku, Railway, standard Spring)
-        String rawUrl = getFirstNonBlank(
-                env.getProperty("SPRING_DATASOURCE_URL"),
-                env.getProperty("DATABASE_URL"),
-                env.getProperty("MYSQL_URL"),
-                env.getProperty("MYSQL_PRIVATE_URL"),
-                env.getProperty("MYSQL_PUBLIC_URL"),
-                env.getProperty("DB_URL"),
-                env.getProperty("spring.datasource.url")
-        );
+        boolean inRailway = getFirstNonBlank(
+                env.getProperty("RAILWAY_ENVIRONMENT"),
+                env.getProperty("RAILWAY_PROJECT_ID")
+        ) != null;
+
+        // Check explicit database URL environment variables first.
+        // Outside Railway, prefer MYSQL_PUBLIC_URL over internal MYSQL_URL / MYSQL_PRIVATE_URL.
+        String rawUrl = inRailway
+                ? getFirstNonBlank(
+                        env.getProperty("SPRING_DATASOURCE_URL"),
+                        env.getProperty("DATABASE_URL"),
+                        env.getProperty("MYSQL_URL"),
+                        env.getProperty("MYSQL_PRIVATE_URL"),
+                        env.getProperty("MYSQL_PUBLIC_URL"),
+                        env.getProperty("DB_URL")
+                )
+                : getFirstNonBlank(
+                        env.getProperty("SPRING_DATASOURCE_URL"),
+                        env.getProperty("DATABASE_URL"),
+                        env.getProperty("MYSQL_PUBLIC_URL"),
+                        env.getProperty("MYSQL_URL"),
+                        env.getProperty("MYSQL_PRIVATE_URL"),
+                        env.getProperty("DB_URL")
+                );
 
         String dbHost = getFirstNonBlank(
                 env.getProperty("DB_HOST"),
@@ -88,10 +102,15 @@ public class DatabaseConfig {
                 env.getProperty("PGHOST")
         );
 
-        // In case someone passed the full URL into DB_HOST / PGHOST
+        // In case someone passed the full URL into DB_HOST / MYSQLHOST / PGHOST
         if ((rawUrl == null || rawUrl.isBlank()) && dbHost != null && (dbHost.contains("://") || dbHost.contains("@"))) {
             rawUrl = dbHost;
             dbHost = null;
+        }
+
+        // Only fall back to spring.datasource.url if neither URL env vars nor host env vars were provided
+        if ((rawUrl == null || rawUrl.isBlank()) && (dbHost == null || dbHost.isBlank())) {
+            rawUrl = env.getProperty("spring.datasource.url");
         }
 
         boolean hasPgHost = env.getProperty("PGHOST") != null && !env.getProperty("PGHOST").isBlank();
@@ -164,6 +183,10 @@ public class DatabaseConfig {
                     );
                 }
             }
+        }
+
+        if (!inRailway && info.jdbcUrl != null && info.jdbcUrl.contains(".railway.internal")) {
+            log.error("Resolved JDBC target [{}] uses Railway's internal-only DNS and cannot be reached from external hosts like Render. Set MYSQL_PUBLIC_URL or Railway's Public Networking host/port.", maskJdbcUrl(info.jdbcUrl));
         }
 
         return info;
