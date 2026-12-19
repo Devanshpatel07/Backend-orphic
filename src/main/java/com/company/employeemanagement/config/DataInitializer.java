@@ -29,7 +29,12 @@ public class DataInitializer {
     public ApplicationRunner initData() {
         return args -> {
             DataSeeder.seedDefaultDepartments(departmentRepository, log);
-            Department hrDept = DataSeeder.findHrDepartment(departmentRepository);
+            Department hrDept = null;
+            try {
+                hrDept = DataSeeder.findHrDepartment(departmentRepository);
+            } catch (Exception e) {
+                log.warn("HR department lookup skipped during initialization: {}", e.getMessage());
+            }
 
             seedDefaultAccount("orphic2026", "System Administrator", "privateorphic@gmail.com",
                     "orphic@2026", Role.ADMIN, hrDept, "System Administrator");
@@ -40,8 +45,8 @@ public class DataInitializer {
 
     private void seedDefaultAccount(String employeeId, String name, String email, String rawPassword,
                                     Role role, Department department, String jobTitle) {
-        if (!userRepository.existsByEmployeeId(employeeId) && !userRepository.existsByEmail(email)) {
-            try {
+        try {
+            if (!userRepository.existsByEmployeeId(employeeId) && !userRepository.existsByEmail(email)) {
                 User user = User.builder()
                         .employeeId(employeeId)
                         .name(name)
@@ -56,9 +61,9 @@ public class DataInitializer {
                         .build();
                 userRepository.save(user);
                 log.info("Default {} user created: {}", role, employeeId);
-            } catch (Exception e) {
-                log.warn("{} user initialization skipped: {}", role, e.getMessage());
             }
+        } catch (Exception e) {
+            log.warn("{} user initialization skipped: {}", role, e.getMessage());
         }
     }
 }

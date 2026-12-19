@@ -80,6 +80,13 @@ public class DatabaseConfig {
         ) != null;
     }
 
+    private boolean isRunningOnRender() {
+        return getFirstNonBlank(
+                env.getProperty("RENDER"),
+                env.getProperty("RENDER_SERVICE_ID")
+        ) != null;
+    }
+
     private String[] firstNonBlankProperty(String... keys) {
         for (String key : keys) {
             String value = env.getProperty(key);
@@ -217,8 +224,12 @@ public class DatabaseConfig {
             return;
         }
         boolean inRailway = isRunningOnRailway();
+        boolean inRender = isRunningOnRender();
         if (!inRailway && info.jdbcUrl.contains(".railway.internal")) {
             log.error("Resolved JDBC target [{}] uses Railway's internal-only DNS and cannot be reached from external hosts like Render. Set MYSQL_PUBLIC_URL or Railway's Public Networking host/port.", maskJdbcUrl(info.jdbcUrl));
+        }
+        if (!inRender && info.jdbcUrl.matches("^jdbc:postgresql://dpg-[a-z0-9]+-a(:|/|$|\\?).*")) {
+            log.error("Resolved JDBC target [{}] uses Render's Internal Database URL, which only works inside Render. Use Render's External Database URL locally.", maskJdbcUrl(info.jdbcUrl));
         }
         if (info.jdbcUrl.matches(".*://db\\.[a-z0-9]+\\.supabase\\.co(:|/|$|\\?).*")) {
             log.error("Resolved JDBC target [{}] uses Supabase's Direct Connection (IPv6-only), which fails from IPv4 hosts such as Railway/Render. Switch DATABASE_URL to Supabase 'Session pooler' (aws-0-<region>.pooler.supabase.com:5432).", maskJdbcUrl(info.jdbcUrl));

@@ -8,12 +8,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 
 @Component
+@Order(1)
 @Profile("!test")
 @RequiredArgsConstructor
 public class DataSeeder implements CommandLineRunner {
@@ -23,7 +27,7 @@ public class DataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
-    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     // Intentionally NOT @Transactional: on PostgreSQL a single failed statement
     // (e.g. MySQL-only "MODIFY COLUMN") aborts the whole transaction, which would
@@ -36,50 +40,83 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void fixSchemaConstraints() {
-        try {
-            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS _schema_patch_version (patch_name VARCHAR(100) PRIMARY KEY)");
-            Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM _schema_patch_version WHERE patch_name = 'v1_schema_constraints'", Integer.class);
-            if (count != null && count > 0) {
-                log.info("✅ Schema fixes already applied, skipping.");
-                return;
-            }
-        } catch (Exception e) {
-            log.debug("Schema patch check failed, running scripts: {}", e.getMessage());
+        if (isPatchApplied(jdbcTemplate, "v1_schema_constraints", log)) {
+            log.info("✅ Schema fixes already applied, skipping.");
+            return;
         }
 
-        String[] alterQueries = {
-            "ALTER TABLE notifications MODIFY COLUMN recipient_id BIGINT NULL",
-            "ALTER TABLE leave_requests MODIFY COLUMN employee_id BIGINT NULL",
-            "ALTER TABLE daily_work MODIFY COLUMN employee_id BIGINT NULL",
-            "ALTER TABLE login_activities MODIFY COLUMN employee_id BIGINT NULL",
-            "ALTER TABLE tasks MODIFY COLUMN assigned_to_id BIGINT NULL",
-            "ALTER TABLE tasks MODIFY COLUMN user_id BIGINT NULL",
-            "ALTER TABLE audit_logs MODIFY COLUMN action VARCHAR(100) NOT NULL",
-            "ALTER TABLE daily_work ADD COLUMN report_file_name VARCHAR(255) NULL",
-            "ALTER TABLE daily_work ADD COLUMN drive_link VARCHAR(500) NULL",
-            "UPDATE departments SET name = 'Search Engine Optimisation (SEO)' WHERE name = 'Engineering'",
-            "UPDATE departments SET name = 'Human Resource (HR)' WHERE name = 'Human Resources'",
-            "UPDATE departments SET name = 'Video Editing' WHERE name = 'Finance'",
-            "UPDATE departments SET name = 'Social Media' WHERE name = 'Operations'",
-            "UPDATE departments SET name = 'Digital Marketing' WHERE name = 'Marketing'"
-        };
+        boolean postgres = isPostgreSql(jdbcTemplate);
+        String[] alterQueries = postgres
+                ? new String[]{
+                        "UPDATE departments SET name = 'Search Engine Optimisation (SEO)' WHERE name = 'Engineering'",
+                        "UPDATE departments SET name = 'Human Resource (HR)' WHERE name = 'Human Resources'",
+                        "UPDATE departments SET name = 'Video Editing' WHERE name = 'Finance'",
+                        "UPDATE departments SET name = 'Social Media' WHERE name = 'Operations'",
+                        "UPDATE departments SET name = 'Digital Marketing' WHERE name = 'Marketing'"
+                }
+                : new String[]{
+                        "ALTER TABLE notifications MODIFY COLUMN recipient_id BIGINT NULL",
+                        "ALTER TABLE leave_requests MODIFY COLUMN employee_id BIGINT NULL",
+                        "ALTER TABLE daily_work MODIFY COLUMN employee_id BIGINT NULL",
+                        "ALTER TABLE login_activities MODIFY COLUMN employee_id BIGINT NULL",
+                        "ALTER TABLE tasks MODIFY COLUMN assigned_to_id BIGINT NULL",
+                        "ALTER TABLE tasks MODIFY COLUMN user_id BIGINT NULL",
+                        "ALTER TABLE audit_logs MODIFY COLUMN action VARCHAR(100) NOT NULL",
+                        "ALTER TABLE daily_work ADD COLUMN report_file_name VARCHAR(255) NULL",
+                        "ALTER TABLE daily_work ADD COLUMN drive_link VARCHAR(500) NULL",
+                        "UPDATE departments SET name = 'Search Engine Optimisation (SEO)' WHERE name = 'Engineering'",
+                        "UPDATE departments SET name = 'Human Resource (HR)' WHERE name = 'Human Resources'",
+                        "UPDATE departments SET name = 'Video Editing' WHERE name = 'Finance'",
+                        "UPDATE departments SET name = 'Social Media' WHERE name = 'Operations'",
+                        "UPDATE departments SET name = 'Digital Marketing' WHERE name = 'Marketing'"
+                };
+
         for (String query : alterQueries) {
             try {
                 jdbcTemplate.execute(query);
                 log.info("✅ Applied schema fix query: {}", query);
             } catch (Exception e) {
-                // Column may not exist or already nullable
                 log.debug("Skipping schema query: {} -> {}", query, e.getMessage());
             }
         }
 
+        markPatchApplied(jdbcTemplate, "v1_schema_constraints", postgres);
+    }
+
+    static boolean isPostgreSql(JdbcTemplate jdbcTemplate) {
         try {
-            jdbcTemplate.execute("INSERT INTO _schema_patch_version (patch_name) VALUES ('v1_schema_constraints') ON DUPLICATE KEY UPDATE patch_name = patch_name");
+            Boolean pg = jdbcTemplate.execute((ConnectionCallback<Boolean>) conn -> {
+                String product = conn.getMetaData().getDatabaseProductName();
+                return product != null && product.toLowerCase().contains("postgresql");
+            });
+            return Boolean.TRUE.equals(pg);
         } catch (Exception e) {
-            try {
-                jdbcTemplate.execute("INSERT INTO _schema_patch_version (patch_name) VALUES ('v1_schema_constraints') ON CONFLICT DO NOTHING");
-            } catch (Exception ignored) {}
+            return false;
         }
+    }
+
+    static boolean isPatchApplied(JdbcTemplate jdbcTemplate, String patchName, Logger logger) {
+        try {
+            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS _schema_patch_version (patch_name VARCHAR(100) PRIMARY KEY)");
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM _schema_patch_version WHERE patch_name = ?",
+                    Integer.class,
+                    patchName
+            );
+            return count != null && count > 0;
+        } catch (Exception e) {
+            logger.debug("Schema patch check failed for {}: {}", patchName, e.getMessage());
+            return false;
+        }
+    }
+
+    static void markPatchApplied(JdbcTemplate jdbcTemplate, String patchName, boolean postgres) {
+        try {
+            String sql = postgres
+                    ? "INSERT INTO _schema_patch_version (patch_name) VALUES (?) ON CONFLICT DO NOTHING"
+                    : "INSERT INTO _schema_patch_version (patch_name) VALUES (?) ON DUPLICATE KEY UPDATE patch_name = patch_name";
+            jdbcTemplate.update(sql, patchName);
+        } catch (Exception ignored) {}
     }
 
     private void seedDepartments() {
@@ -96,6 +133,15 @@ public class DataSeeder implements CommandLineRunner {
                 {"Digital Marketing", "Digital Marketing & Advertising"},
                 {"Human Resource (HR)", "Human Resource and People Operations"}
         };
+
+        try {
+            if (departmentRepository.count() >= departments.length) {
+                return;
+            }
+        } catch (Exception e) {
+            logger.warn("Department count check skipped: {}", e.getMessage());
+            return;
+        }
 
         for (String[] dept : departments) {
             try {
@@ -117,8 +163,14 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedUsers() {
-        Department hrDept = findHrDepartment(departmentRepository);
-        Department seoDept = departmentRepository.findByName("Search Engine Optimisation (SEO)").orElse(null);
+        Department hrDept = null;
+        Department seoDept = null;
+        try {
+            hrDept = findHrDepartment(departmentRepository);
+            seoDept = departmentRepository.findByName("Search Engine Optimisation (SEO)").orElse(null);
+        } catch (Exception e) {
+            log.warn("Department lookup skipped during user seeding: {}", e.getMessage());
+        }
 
         seedUserIfAbsent("ADMIN001", "System Administrator", "admin@company.com", "Admin@12345",
                 Role.ADMIN, hrDept, "System Administrator", LocalDate.of(2023, 1, 1), "9000000001");
