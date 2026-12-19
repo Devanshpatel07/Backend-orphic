@@ -9,12 +9,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
-import java.util.List;
 
 @Configuration
+@Profile("!test")
 @RequiredArgsConstructor
 public class DataInitializer {
 
@@ -27,76 +28,37 @@ public class DataInitializer {
     @Bean
     public ApplicationRunner initData() {
         return args -> {
-            // Create or update default departments
-            List<String[]> targetDepts = List.of(
-                    new String[]{"Search Engine Optimisation (SEO)", "Search Engine Optimisation Department"},
-                    new String[]{"Video Editing", "Video Editing and Post Production"},
-                    new String[]{"Social Media", "Social Media Marketing & Operations"},
-                    new String[]{"Graphic Design", "Graphic Design and Visual Media"},
-                    new String[]{"Digital Marketing", "Digital Marketing & Advertising"},
-                    new String[]{"Human Resource (HR)", "Human Resource and People Operations"}
-            );
+            DataSeeder.seedDefaultDepartments(departmentRepository, log);
+            Department hrDept = DataSeeder.findHrDepartment(departmentRepository);
 
-            for (String[] deptData : targetDepts) {
-                try {
-                    if (!departmentRepository.existsByName(deptData[0])) {
-                        departmentRepository.save(Department.builder()
-                                .name(deptData[0])
-                                .description(deptData[1])
-                                .build());
-                    }
-                } catch (Exception e) {
-                    log.warn("Department initialization skipped for {}: {}", deptData[0], e.getMessage());
-                }
-            }
-
-            // Create default ADMIN user if none exists
-            if (!userRepository.existsByEmployeeId("orphic2026") && !userRepository.existsByEmail("privateorphic@gmail.com")) {
-                try {
-                    Department hrDept = departmentRepository.findByName("Human Resource (HR)")
-                            .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
-                    User admin = User.builder()
-                            .employeeId("orphic2026")
-                            .name("System Administrator")
-                            .email("privateorphic@gmail.com")
-                            .password(passwordEncoder.encode("orphic@2026"))
-                            .role(Role.ADMIN)
-                            .department(hrDept)
-                            .jobTitle("System Administrator")
-                            .joiningDate(LocalDate.now())
-                            .employmentType(EmploymentType.FULL_TIME)
-                            .status(UserStatus.ACTIVE)
-                            .build();
-                    userRepository.save(admin);
-                    log.info("Default ADMIN user created: privateorphic@gmail.com (orphic2026) / orphic@2026");
-                } catch (Exception e) {
-                    log.warn("ADMIN user initialization skipped: {}", e.getMessage());
-                }
-            }
-
-            // Create default HR user if none exists
-            if (!userRepository.existsByEmployeeId("orphichr2026") && !userRepository.existsByEmail("privateorphichr@gmail.com")) {
-                try {
-                    Department hrDept = departmentRepository.findByName("Human Resource (HR)")
-                            .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
-                    User hr = User.builder()
-                            .employeeId("orphichr2026")
-                            .name("HR Manager")
-                            .email("privateorphichr@gmail.com")
-                            .password(passwordEncoder.encode("Hr@2026"))
-                            .role(Role.HR)
-                            .department(hrDept)
-                            .jobTitle("HR Manager")
-                            .joiningDate(LocalDate.now())
-                            .employmentType(EmploymentType.FULL_TIME)
-                            .status(UserStatus.ACTIVE)
-                            .build();
-                    userRepository.save(hr);
-                    log.info("Default HR user created: privateorphichr@gmail.com (orphichr2026) / Hr@2026");
-                } catch (Exception e) {
-                    log.warn("HR user initialization skipped: {}", e.getMessage());
-                }
-            }
+            seedDefaultAccount("orphic2026", "System Administrator", "privateorphic@gmail.com",
+                    "orphic@2026", Role.ADMIN, hrDept, "System Administrator");
+            seedDefaultAccount("orphichr2026", "HR Manager", "privateorphichr@gmail.com",
+                    "Hr@2026", Role.HR, hrDept, "HR Manager");
         };
+    }
+
+    private void seedDefaultAccount(String employeeId, String name, String email, String rawPassword,
+                                    Role role, Department department, String jobTitle) {
+        if (!userRepository.existsByEmployeeId(employeeId) && !userRepository.existsByEmail(email)) {
+            try {
+                User user = User.builder()
+                        .employeeId(employeeId)
+                        .name(name)
+                        .email(email)
+                        .password(passwordEncoder.encode(rawPassword))
+                        .role(role)
+                        .department(department)
+                        .jobTitle(jobTitle)
+                        .joiningDate(LocalDate.now())
+                        .employmentType(EmploymentType.FULL_TIME)
+                        .status(UserStatus.ACTIVE)
+                        .build();
+                userRepository.save(user);
+                log.info("Default {} user created: {}", role, employeeId);
+            } catch (Exception e) {
+                log.warn("{} user initialization skipped: {}", role, e.getMessage());
+            }
+        }
     }
 }

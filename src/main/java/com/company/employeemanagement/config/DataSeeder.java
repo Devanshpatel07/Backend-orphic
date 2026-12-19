@@ -83,6 +83,11 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedDepartments() {
+        seedDefaultDepartments(departmentRepository, log);
+        log.info("✅ Departments seeded/synced");
+    }
+
+    static void seedDefaultDepartments(DepartmentRepository departmentRepository, Logger logger) {
         String[][] departments = {
                 {"Search Engine Optimisation (SEO)", "Search Engine Optimisation Department"},
                 {"Video Editing", "Video Editing and Post Production"},
@@ -101,15 +106,18 @@ public class DataSeeder implements CommandLineRunner {
                             .build());
                 }
             } catch (Exception e) {
-                log.warn("Department seed skipped for {}: {}", dept[0], e.getMessage());
+                logger.warn("Department seed skipped for {}: {}", dept[0], e.getMessage());
             }
         }
-        log.info("✅ Departments seeded/synced");
+    }
+
+    static Department findHrDepartment(DepartmentRepository departmentRepository) {
+        return departmentRepository.findByName("Human Resource (HR)")
+                .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
     }
 
     private void seedUsers() {
-        Department hrDept = departmentRepository.findByName("Human Resource (HR)")
-                .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
+        Department hrDept = findHrDepartment(departmentRepository);
         Department seoDept = departmentRepository.findByName("Search Engine Optimisation (SEO)").orElse(null);
 
         seedUserIfAbsent("ADMIN001", "System Administrator", "admin@company.com", "Admin@12345",

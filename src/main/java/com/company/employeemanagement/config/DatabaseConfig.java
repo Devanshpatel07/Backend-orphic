@@ -98,6 +98,8 @@ public class DatabaseConfig {
                 ? firstNonBlankProperty(
                         "SPRING_DATASOURCE_URL",
                         "DATABASE_URL",
+                        "POSTGRES_URL",
+                        "SUPABASE_DB_URL",
                         "MYSQL_URL",
                         "MYSQL_PRIVATE_URL",
                         "MYSQL_PUBLIC_URL",
@@ -106,6 +108,8 @@ public class DatabaseConfig {
                 : firstNonBlankProperty(
                         "SPRING_DATASOURCE_URL",
                         "DATABASE_URL",
+                        "POSTGRES_URL",
+                        "SUPABASE_DB_URL",
                         "MYSQL_PUBLIC_URL",
                         "MYSQL_URL",
                         "MYSQL_PRIVATE_URL",

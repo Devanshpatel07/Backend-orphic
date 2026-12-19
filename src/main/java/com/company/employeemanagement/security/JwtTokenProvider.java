@@ -11,6 +11,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Date;
 
 @Component
@@ -24,9 +26,33 @@ public class JwtTokenProvider {
     @Value("${jwt.expiration}")
     private long jwtExpirationMs;
 
+    private volatile SecretKey cachedSigningKey;
+
     private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
-        return Keys.hmacShaKeyFor(keyBytes);
+        SecretKey key = cachedSigningKey;
+        if (key != null) {
+            return key;
+        }
+        byte[] keyBytes;
+        try {
+            byte[] decoded = Decoders.BASE64.decode(jwtSecret.trim());
+            keyBytes = decoded.length >= 32 ? decoded : sha256(jwtSecret);
+        } catch (Exception e) {
+            // Support plain-text JWT_SECRET env values cleanly by deriving a 256-bit key.
+            keyBytes = sha256(jwtSecret);
+        }
+        key = Keys.hmacShaKeyFor(keyBytes);
+        cachedSigningKey = key;
+        return key;
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+        }
     }
 
     public String generateToken(Authentication authentication) {
