@@ -30,6 +30,7 @@ public class DatabaseConfig {
         public String password;
         public String driverClassName;
         public String dialect;
+        public String source;
     }
 
     /**
@@ -43,8 +44,9 @@ public class DatabaseConfig {
     @ConfigurationProperties("spring.datasource.hikari")
     public HikariDataSource dataSource() {
         ResolvedDbInfo info = resolveDbInfo();
-        log.info("Initialized Database Configuration - Driver: [{}], User: [{}], Target: [{}]",
-                info.driverClassName, info.username, maskJdbcUrl(info.jdbcUrl));
+        log.info("Initialized Database Configuration - Source: [{}], Driver: [{}], User: [{}], Target: [{}]",
+                info.source, info.driverClassName, info.username, maskJdbcUrl(info.jdbcUrl));
+        logConnectionDiagnostics(info);
 
         HikariDataSource ds = new HikariDataSource();
         ds.setJdbcUrl(info.jdbcUrl);
@@ -68,49 +70,66 @@ public class DatabaseConfig {
         };
     }
 
-    public ResolvedDbInfo resolveDbInfo() {
-        ResolvedDbInfo info = new ResolvedDbInfo();
-
-        boolean inRailway = getFirstNonBlank(
+    private boolean isRunningOnRailway() {
+        return getFirstNonBlank(
                 env.getProperty("RAILWAY_ENVIRONMENT"),
                 env.getProperty("RAILWAY_PROJECT_ID")
         ) != null;
+    }
+
+    private String[] firstNonBlankProperty(String... keys) {
+        for (String key : keys) {
+            String value = env.getProperty(key);
+            if (value != null && !value.isBlank()) {
+                return new String[]{key, value.trim()};
+            }
+        }
+        return null;
+    }
+
+    public ResolvedDbInfo resolveDbInfo() {
+        ResolvedDbInfo info = new ResolvedDbInfo();
+
+        boolean inRailway = isRunningOnRailway();
 
         // Check explicit database URL environment variables first.
         // Outside Railway, prefer MYSQL_PUBLIC_URL over internal MYSQL_URL / MYSQL_PRIVATE_URL.
-        String rawUrl = inRailway
-                ? getFirstNonBlank(
-                        env.getProperty("SPRING_DATASOURCE_URL"),
-                        env.getProperty("DATABASE_URL"),
-                        env.getProperty("MYSQL_URL"),
-                        env.getProperty("MYSQL_PRIVATE_URL"),
-                        env.getProperty("MYSQL_PUBLIC_URL"),
-                        env.getProperty("DB_URL")
+        String[] urlMatch = inRailway
+                ? firstNonBlankProperty(
+                        "SPRING_DATASOURCE_URL",
+                        "DATABASE_URL",
+                        "MYSQL_URL",
+                        "MYSQL_PRIVATE_URL",
+                        "MYSQL_PUBLIC_URL",
+                        "DB_URL"
                 )
-                : getFirstNonBlank(
-                        env.getProperty("SPRING_DATASOURCE_URL"),
-                        env.getProperty("DATABASE_URL"),
-                        env.getProperty("MYSQL_PUBLIC_URL"),
-                        env.getProperty("MYSQL_URL"),
-                        env.getProperty("MYSQL_PRIVATE_URL"),
-                        env.getProperty("DB_URL")
+                : firstNonBlankProperty(
+                        "SPRING_DATASOURCE_URL",
+                        "DATABASE_URL",
+                        "MYSQL_PUBLIC_URL",
+                        "MYSQL_URL",
+                        "MYSQL_PRIVATE_URL",
+                        "DB_URL"
                 );
 
-        String dbHost = getFirstNonBlank(
-                env.getProperty("DB_HOST"),
-                env.getProperty("MYSQLHOST"),
-                env.getProperty("PGHOST")
-        );
+        String urlSource = urlMatch != null ? urlMatch[0] : null;
+        String rawUrl = urlMatch != null ? urlMatch[1] : null;
+
+        String[] hostMatch = firstNonBlankProperty("DB_HOST", "MYSQLHOST", "PGHOST");
+        String dbHostSource = hostMatch != null ? hostMatch[0] : null;
+        String dbHost = hostMatch != null ? hostMatch[1] : null;
 
         // In case someone passed the full URL into DB_HOST / MYSQLHOST / PGHOST
         if ((rawUrl == null || rawUrl.isBlank()) && dbHost != null && (dbHost.contains("://") || dbHost.contains("@"))) {
             rawUrl = dbHost;
+            urlSource = dbHostSource;
             dbHost = null;
         }
 
         // Only fall back to spring.datasource.url if neither URL env vars nor host env vars were provided
         if ((rawUrl == null || rawUrl.isBlank()) && (dbHost == null || dbHost.isBlank())) {
             rawUrl = env.getProperty("spring.datasource.url");
+            urlSource = "spring.datasource.url";
         }
 
         boolean hasPgHost = env.getProperty("PGHOST") != null && !env.getProperty("PGHOST").isBlank();
@@ -145,8 +164,10 @@ public class DatabaseConfig {
         );
 
         if (rawUrl != null && !rawUrl.isBlank()) {
+            info.source = urlSource;
             parseDatabaseUrl(stripQuotes(rawUrl), fallbackUsername, fallbackPassword, fallbackDbName, info);
         } else {
+            info.source = dbHostSource != null ? dbHostSource : "default-localhost";
             String host = (dbHost != null && !dbHost.isBlank()) ? stripQuotes(dbHost) : "localhost";
             int defaultPort = hasPgHost ? 5432 : 3306;
             int port;
@@ -185,14 +206,26 @@ public class DatabaseConfig {
             }
         }
 
-        if (!inRailway && info.jdbcUrl != null && info.jdbcUrl.contains(".railway.internal")) {
+        return info;
+    }
+
+    private void logConnectionDiagnostics(ResolvedDbInfo info) {
+        if (info.jdbcUrl == null) {
+            return;
+        }
+        boolean inRailway = isRunningOnRailway();
+        if (!inRailway && info.jdbcUrl.contains(".railway.internal")) {
             log.error("Resolved JDBC target [{}] uses Railway's internal-only DNS and cannot be reached from external hosts like Render. Set MYSQL_PUBLIC_URL or Railway's Public Networking host/port.", maskJdbcUrl(info.jdbcUrl));
         }
-        if (info.jdbcUrl != null && info.jdbcUrl.matches(".*://db\\.[a-z0-9]+\\.supabase\\.co(:|/|$|\\?).*")) {
-            log.warn("Resolved JDBC target [{}] uses Supabase's Direct Connection (IPv6-only). On Railway/Render this often fails to connect; switch to Supabase 'Session pooler' (pooler.supabase.com:5432).", maskJdbcUrl(info.jdbcUrl));
+        if (info.jdbcUrl.matches(".*://db\\.[a-z0-9]+\\.supabase\\.co(:|/|$|\\?).*")) {
+            log.error("Resolved JDBC target [{}] uses Supabase's Direct Connection (IPv6-only), which fails from IPv4 hosts such as Railway/Render. Switch DATABASE_URL to Supabase 'Session pooler' (aws-0-<region>.pooler.supabase.com:5432).", maskJdbcUrl(info.jdbcUrl));
         }
-
-        return info;
+        if (info.jdbcUrl.contains("pooler.supabase.com") && info.username != null && !info.username.contains(".")) {
+            log.error("Resolved JDBC user [{}] on Supabase pooler is missing the '.<project-ref>' suffix (expected e.g. 'postgres.<project-ref>').", info.username);
+        }
+        if (info.password != null && (info.password.contains("[YOUR-PASSWORD]") || "YOUR_PASSWORD".equalsIgnoreCase(info.password))) {
+            log.error("Database password still contains placeholder '[YOUR-PASSWORD]'. Replace it with your actual Supabase database password.");
+        }
     }
 
     public static void parseDatabaseUrl(String rawUrl, String defaultUser, String defaultPass, String defaultDb, ResolvedDbInfo info) {
@@ -353,8 +386,12 @@ public class DatabaseConfig {
     }
 
     private static String safeDecode(String value) {
+        if (value == null || !value.contains("%")) {
+            return value;
+        }
         try {
-            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+            // Preserve literal '+' characters in DB passwords; only decode %XX escapes.
+            return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
         } catch (Exception e) {
             return value;
         }

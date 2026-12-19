@@ -93,77 +93,56 @@ public class DataSeeder implements CommandLineRunner {
         };
 
         for (String[] dept : departments) {
-            if (!departmentRepository.existsByName(dept[0])) {
-                departmentRepository.save(Department.builder()
-                        .name(dept[0])
-                        .description(dept[1])
-                        .build());
+            try {
+                if (!departmentRepository.existsByName(dept[0])) {
+                    departmentRepository.save(Department.builder()
+                            .name(dept[0])
+                            .description(dept[1])
+                            .build());
+                }
+            } catch (Exception e) {
+                log.warn("Department seed skipped for {}: {}", dept[0], e.getMessage());
             }
         }
         log.info("✅ Departments seeded/synced");
     }
 
     private void seedUsers() {
-        // Seed ADMIN
-        if (!userRepository.existsByEmployeeId("ADMIN001")) {
-            Department hrDept = departmentRepository.findByName("Human Resource (HR)")
-                    .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
-            User admin = User.builder()
-                    .employeeId("ADMIN001")
-                    .name("System Administrator")
-                    .email("admin@company.com")
-                    .password(passwordEncoder.encode("Admin@12345"))
-                    .role(Role.ADMIN)
-                    .department(hrDept)
-                    .jobTitle("System Administrator")
-                    .joiningDate(LocalDate.of(2023, 1, 1))
-                    .employmentType(EmploymentType.FULL_TIME)
-                    .status(UserStatus.ACTIVE)
-                    .phone("9000000001")
-                    .build();
-            userRepository.save(admin);
-            log.info("✅ Admin seeded: ADMIN001 / Admin@12345");
-        }
+        Department hrDept = departmentRepository.findByName("Human Resource (HR)")
+                .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
+        Department seoDept = departmentRepository.findByName("Search Engine Optimisation (SEO)").orElse(null);
 
-        // Seed HR
-        if (!userRepository.existsByEmployeeId("HR001")) {
-            Department hr = departmentRepository.findByName("Human Resource (HR)")
-                    .orElseGet(() -> departmentRepository.findByName("Human Resources").orElse(null));
-            User hrUser = User.builder()
-                    .employeeId("HR001")
-                    .name("HR Manager")
-                    .email("hr@company.com")
-                    .password(passwordEncoder.encode("Hr@12345"))
-                    .role(Role.HR)
-                    .department(hr)
-                    .jobTitle("HR Manager")
-                    .joiningDate(LocalDate.of(2023, 3, 1))
-                    .employmentType(EmploymentType.FULL_TIME)
-                    .status(UserStatus.ACTIVE)
-                    .phone("9000000002")
-                    .build();
-            userRepository.save(hrUser);
-            log.info("✅ HR seeded: HR001 / Hr@12345");
-        }
+        seedUserIfAbsent("ADMIN001", "System Administrator", "admin@company.com", "Admin@12345",
+                Role.ADMIN, hrDept, "System Administrator", LocalDate.of(2023, 1, 1), "9000000001");
+        seedUserIfAbsent("HR001", "HR Manager", "hr@company.com", "Hr@12345",
+                Role.HR, hrDept, "HR Manager", LocalDate.of(2023, 3, 1), "9000000002");
+        seedUserIfAbsent("EMP001", "Rahul Sharma", "emp@company.com", "Emp@12345",
+                Role.EMPLOYEE, seoDept, "SEO Specialist", LocalDate.of(2024, 1, 15), "9000000003");
+    }
 
-        // Seed EMPLOYEE
-        if (!userRepository.existsByEmployeeId("EMP001")) {
-            Department seoDept = departmentRepository.findByName("Search Engine Optimisation (SEO)").orElse(null);
-            User emp = User.builder()
-                    .employeeId("EMP001")
-                    .name("Rahul Sharma")
-                    .email("emp@company.com")
-                    .password(passwordEncoder.encode("Emp@12345"))
-                    .role(Role.EMPLOYEE)
-                    .department(seoDept)
-                    .jobTitle("SEO Specialist")
-                    .joiningDate(LocalDate.of(2024, 1, 15))
-                    .employmentType(EmploymentType.FULL_TIME)
-                    .status(UserStatus.ACTIVE)
-                    .phone("9000000003")
-                    .build();
-            userRepository.save(emp);
-            log.info("✅ Employee seeded: EMP001 / Emp@12345");
+    private void seedUserIfAbsent(String employeeId, String name, String email, String rawPassword,
+                                  Role role, Department department, String jobTitle,
+                                  LocalDate joiningDate, String phone) {
+        try {
+            if (!userRepository.existsByEmployeeId(employeeId) && !userRepository.existsByEmail(email)) {
+                User user = User.builder()
+                        .employeeId(employeeId)
+                        .name(name)
+                        .email(email)
+                        .password(passwordEncoder.encode(rawPassword))
+                        .role(role)
+                        .department(department)
+                        .jobTitle(jobTitle)
+                        .joiningDate(joiningDate)
+                        .employmentType(EmploymentType.FULL_TIME)
+                        .status(UserStatus.ACTIVE)
+                        .phone(phone)
+                        .build();
+                userRepository.save(user);
+                log.info("✅ Seeded default {} account: {}", role, employeeId);
+            }
+        } catch (Exception e) {
+            log.warn("User seed skipped for {}: {}", employeeId, e.getMessage());
         }
     }
 }
