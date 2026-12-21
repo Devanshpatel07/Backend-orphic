@@ -10,6 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class LocationValidationService {
 
+    public static final String DEFAULT_OFFICE_NAME = "Orphic Solution, 1st Floor 101A, Plot 61, Zone-I, MP Nagar, Bhopal 462011";
+    public static final double DEFAULT_OFFICE_LATITUDE = 23.2338255;
+    public static final double DEFAULT_OFFICE_LONGITUDE = 77.4355138;
+    public static final double DEFAULT_OFFICE_RADIUS_METERS = 500.0;
+
     private final OfficeLocationRepository officeLocationRepository;
 
     @Transactional
@@ -17,10 +22,10 @@ public class LocationValidationService {
         return officeLocationRepository.findFirstByActiveTrue()
                 .orElseGet(() -> {
                     OfficeLocation defaultLocation = new OfficeLocation();
-                    defaultLocation.setName("Main Head Office");
-                    defaultLocation.setLatitude(23.525123);
-                    defaultLocation.setLongitude(77.808123);
-                    defaultLocation.setRadiusMeters(100.0);
+                    defaultLocation.setName(DEFAULT_OFFICE_NAME);
+                    defaultLocation.setLatitude(DEFAULT_OFFICE_LATITUDE);
+                    defaultLocation.setLongitude(DEFAULT_OFFICE_LONGITUDE);
+                    defaultLocation.setRadiusMeters(DEFAULT_OFFICE_RADIUS_METERS);
                     defaultLocation.setActive(true);
                     return officeLocationRepository.save(defaultLocation);
                 });

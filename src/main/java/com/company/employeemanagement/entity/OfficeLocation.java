@@ -24,7 +24,7 @@ public class OfficeLocation {
     private Double longitude;
 
     @Column(name = "radius_meters", nullable = false)
-    private Double radiusMeters = 100.0;
+    private Double radiusMeters = 500.0;
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;

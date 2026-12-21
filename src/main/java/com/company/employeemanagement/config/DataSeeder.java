@@ -2,7 +2,9 @@ package com.company.employeemanagement.config;
 
 import com.company.employeemanagement.entity.*;
 import com.company.employeemanagement.repository.DepartmentRepository;
+import com.company.employeemanagement.repository.OfficeLocationRepository;
 import com.company.employeemanagement.repository.UserRepository;
+import com.company.employeemanagement.service.LocationValidationService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +28,7 @@ public class DataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
+    private final OfficeLocationRepository officeLocationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
 
@@ -35,8 +38,30 @@ public class DataSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         fixSchemaConstraints();
+        syncOfficeLocation();
         seedDepartments();
         seedUsers();
+    }
+
+    private void syncOfficeLocation() {
+        if (isPatchApplied(jdbcTemplate, "v3_office_location_bhopal", log)) {
+            return;
+        }
+        boolean postgres = isPostgreSql(jdbcTemplate);
+        try {
+            OfficeLocation office = officeLocationRepository.findFirstByActiveTrue()
+                    .orElseGet(OfficeLocation::new);
+            office.setName(LocationValidationService.DEFAULT_OFFICE_NAME);
+            office.setLatitude(LocationValidationService.DEFAULT_OFFICE_LATITUDE);
+            office.setLongitude(LocationValidationService.DEFAULT_OFFICE_LONGITUDE);
+            office.setRadiusMeters(LocationValidationService.DEFAULT_OFFICE_RADIUS_METERS);
+            office.setActive(true);
+            officeLocationRepository.save(office);
+            markPatchApplied(jdbcTemplate, "v3_office_location_bhopal", postgres);
+            log.info("✅ Office location synced to {}", LocationValidationService.DEFAULT_OFFICE_NAME);
+        } catch (Exception e) {
+            log.warn("Office location sync skipped: {}", e.getMessage());
+        }
     }
 
     private void fixSchemaConstraints() {
