@@ -4,6 +4,7 @@ import com.company.employeemanagement.dto.employee.CreateEmployeeRequest;
 import com.company.employeemanagement.dto.employee.EmployeeResponse;
 import com.company.employeemanagement.dto.employee.UpdateEmployeeRequest;
 import com.company.employeemanagement.entity.*;
+import com.company.employeemanagement.exception.ApiException;
 import com.company.employeemanagement.exception.DuplicateResourceException;
 import com.company.employeemanagement.exception.ResourceNotFoundException;
 import com.company.employeemanagement.repository.DepartmentRepository;
@@ -17,6 +18,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +39,7 @@ public class UserServiceImpl implements UserService {
     private final SecurityUtils securityUtils;
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     @Transactional
@@ -137,10 +141,50 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public void deleteEmployee(Long id) {
         User user = findUserById(id);
-        user.setStatus(UserStatus.TERMINATED);
-        userRepository.save(user);
         User actor = securityUtils.getCurrentUser();
-        auditLogService.log(actor, AuditAction.EMPLOYEE_STATUS_CHANGED, "User", id, "Employee marked as TERMINATED: " + user.getEmployeeId());
+        if (user.getId().equals(actor.getId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "You cannot delete your own account.");
+        }
+
+        String empCode = user.getEmployeeId();
+
+        // Remove/unlink all dependent foreign-key rows before permanently deleting the user.
+        jdbcTemplate.update("UPDATE audit_logs SET user_id = NULL WHERE user_id = ?", id);
+        jdbcTemplate.update("UPDATE tasks SET assigned_to = NULL WHERE assigned_to = ?", id);
+        jdbcTemplate.update("UPDATE tasks SET created_by = ? WHERE created_by = ?", actor.getId(), id);
+        jdbcTemplate.update("UPDATE leave_requests SET reviewed_by = NULL WHERE reviewed_by = ?", id);
+        jdbcTemplate.update(
+                "UPDATE wfh_location_history SET wfh_request_id = NULL WHERE wfh_request_id IN (SELECT id FROM leave_requests WHERE user_id = ?)",
+                id
+        );
+        jdbcTemplate.update("DELETE FROM wfh_location_history WHERE employee_id = ?", id);
+        jdbcTemplate.update(
+                "UPDATE wfh_location_history SET attendance_id = NULL WHERE attendance_id IN (SELECT id FROM daily_attendance WHERE employee_id = ?)",
+                id
+        );
+        jdbcTemplate.update("DELETE FROM task_activity_history WHERE employee_id = ?", id);
+        jdbcTemplate.update(
+                "DELETE FROM task_activity_history WHERE attendance_id IN (SELECT id FROM daily_attendance WHERE employee_id = ?)",
+                id
+        );
+        jdbcTemplate.update("DELETE FROM daily_task_snapshots WHERE employee_id = ?", id);
+        jdbcTemplate.update(
+                "DELETE FROM daily_task_snapshots WHERE attendance_id IN (SELECT id FROM daily_attendance WHERE employee_id = ?)",
+                id
+        );
+        jdbcTemplate.update("DELETE FROM daily_work WHERE user_id = ?", id);
+        jdbcTemplate.update("DELETE FROM manager_feedback WHERE employee_id = ? OR manager_id = ?", id, id);
+        jdbcTemplate.update("DELETE FROM leave_requests WHERE user_id = ?", id);
+        jdbcTemplate.update("DELETE FROM daily_attendance WHERE employee_id = ?", id);
+        jdbcTemplate.update("DELETE FROM employee_documents WHERE employee_id = ?", id);
+        jdbcTemplate.update("DELETE FROM login_activity WHERE user_id = ?", id);
+        jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", id);
+
+        userRepository.delete(user);
+        userRepository.flush();
+
+        auditLogService.log(actor, AuditAction.EMPLOYEE_STATUS_CHANGED, "User", null,
+                "Employee permanently deleted: " + empCode);
     }
 
     @Override

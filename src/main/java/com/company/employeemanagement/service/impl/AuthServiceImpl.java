@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,10 +51,22 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public LoginResponse login(LoginRequest request, String ipAddress) {
-        // Support login by email OR employeeId
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
-        );
+        // Support login by email OR employeeId; block TERMINATED / SUSPENDED / INACTIVE accounts
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
+            );
+        } catch (DisabledException ex) {
+            User disabledUser = userRepository.findByEmailOrEmployeeId(request.getUsername(), request.getUsername()).orElse(null);
+            if (disabledUser != null && disabledUser.getStatus() == UserStatus.TERMINATED) {
+                throw new DisabledException("Your account has been terminated. You can no longer log in. Please contact HR/Admin.");
+            }
+            if (disabledUser != null && disabledUser.getStatus() == UserStatus.SUSPENDED) {
+                throw new DisabledException("Your account is suspended. Please contact HR/Admin.");
+            }
+            throw new DisabledException("Your account is inactive. Please contact HR/Admin.");
+        }
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
         String email = authentication.getName();

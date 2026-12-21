@@ -58,8 +58,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DisabledException.class)
     public ResponseEntity<ApiResponse<Void>> handleDisabled(DisabledException ex) {
+        String msg = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Account is disabled. Please contact HR.";
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(ApiResponse.error("Account is disabled. Please contact HR.", 401));
+                .body(ApiResponse.error(msg, 401));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

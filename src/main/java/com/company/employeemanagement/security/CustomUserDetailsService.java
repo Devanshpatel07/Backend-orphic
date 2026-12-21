@@ -1,6 +1,7 @@
 package com.company.employeemanagement.security;
 
 import com.company.employeemanagement.entity.User;
+import com.company.employeemanagement.entity.UserStatus;
 import com.company.employeemanagement.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -18,6 +19,19 @@ public class CustomUserDetailsService implements UserDetailsService {
 
     private final UserRepository userRepository;
 
+    private UserDetails toUserDetails(User user) {
+        boolean enabled = user.getStatus() == null || user.getStatus() == UserStatus.ACTIVE;
+        return new org.springframework.security.core.userdetails.User(
+                user.getEmail(),
+                user.getPassword(),
+                enabled,
+                true,
+                true,
+                true,
+                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
+        );
+    }
+
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
@@ -25,11 +39,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findByEmailOrEmployeeId(username, username)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
 
-        return new org.springframework.security.core.userdetails.User(
-                user.getEmail(),
-                user.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
-        );
+        return toUserDetails(user);
     }
 
     @Transactional(readOnly = true)
@@ -37,10 +47,6 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with id: " + id));
 
-        return new org.springframework.security.core.userdetails.User(
-                user.getEmail(),
-                user.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
-        );
+        return toUserDetails(user);
     }
 }
