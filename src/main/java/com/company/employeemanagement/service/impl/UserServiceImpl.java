@@ -64,6 +64,7 @@ public class UserServiceImpl implements UserService {
                 .department(department)
                 .jobTitle(request.getJobTitle())
                 .joiningDate(request.getJoiningDate())
+                .dateOfBirth(request.getDateOfBirth())
                 .employmentType(request.getEmploymentType() != null ? request.getEmploymentType() : EmploymentType.FULL_TIME)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -179,6 +180,14 @@ public class UserServiceImpl implements UserService {
     }
 
     private void applyUpdate(User user, UpdateEmployeeRequest request) {
+        if (StringUtils.hasText(request.getEmployeeId())) {
+            String newEmployeeId = request.getEmployeeId().trim().toUpperCase();
+            if (!newEmployeeId.equalsIgnoreCase(user.getEmployeeId())
+                    && userRepository.existsByEmployeeId(newEmployeeId)) {
+                throw new DuplicateResourceException("Employee ID already exists: " + newEmployeeId);
+            }
+            user.setEmployeeId(newEmployeeId);
+        }
         if (StringUtils.hasText(request.getName())) user.setName(request.getName());
         if (StringUtils.hasText(request.getEmail())) {
             if (!request.getEmail().equals(user.getEmail()) && userRepository.existsByEmail(request.getEmail())) {
@@ -194,6 +203,7 @@ public class UserServiceImpl implements UserService {
         }
         if (StringUtils.hasText(request.getJobTitle())) user.setJobTitle(request.getJobTitle());
         if (request.getJoiningDate() != null) user.setJoiningDate(request.getJoiningDate());
+        if (request.getDateOfBirth() != null) user.setDateOfBirth(request.getDateOfBirth());
         if (request.getEmploymentType() != null) user.setEmploymentType(request.getEmploymentType());
         if (request.getStatus() != null) user.setStatus(request.getStatus());
         if (StringUtils.hasText(request.getNewPassword())) user.setPassword(passwordEncoder.encode(request.getNewPassword()));
@@ -216,6 +226,7 @@ public class UserServiceImpl implements UserService {
                 .departmentName(user.getDepartment() != null ? user.getDepartment().getName() : null)
                 .jobTitle(user.getJobTitle())
                 .joiningDate(user.getJoiningDate())
+                .dateOfBirth(user.getDateOfBirth())
                 .employmentType(user.getEmploymentType())
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())

@@ -11,6 +11,7 @@ import com.company.employeemanagement.dto.report.HRDashboardResponse;
 import com.company.employeemanagement.dto.task.CreateTaskRequest;
 import com.company.employeemanagement.dto.task.TaskResponse;
 import com.company.employeemanagement.dto.task.UpdateTaskRequest;
+import com.company.employeemanagement.entity.UserStatus;
 import com.company.employeemanagement.exception.ApiResponse;
 import com.company.employeemanagement.service.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -83,6 +84,21 @@ public class HrController {
     public ResponseEntity<ApiResponse<EmployeeResponse>> updateEmployee(@PathVariable Long id,
                                                                          @RequestBody UpdateEmployeeRequest request) {
         return ResponseEntity.ok(ApiResponse.success(userService.updateEmployee(id, request), "Employee updated"));
+    }
+
+    @PatchMapping("/employees/{id}/status")
+    @Operation(summary = "Change employee status")
+    public ResponseEntity<ApiResponse<Void>> changeStatus(@PathVariable Long id,
+                                                           @RequestParam UserStatus status) {
+        userService.changeEmployeeStatus(id, status);
+        return ResponseEntity.ok(ApiResponse.success(null, "Status updated"));
+    }
+
+    @DeleteMapping("/employees/{id}")
+    @Operation(summary = "Deactivate (soft-delete) employee")
+    public ResponseEntity<ApiResponse<Void>> deleteEmployee(@PathVariable Long id) {
+        userService.deleteEmployee(id);
+        return ResponseEntity.ok(ApiResponse.success(null, "Employee deactivated"));
     }
 
     @GetMapping("/employees/department/{departmentId}")

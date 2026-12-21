@@ -156,7 +156,10 @@ public class DataSeeder implements CommandLineRunner {
                 {"Social Media", "Social Media Marketing & Operations"},
                 {"Graphic Design", "Graphic Design and Visual Media"},
                 {"Digital Marketing", "Digital Marketing & Advertising"},
-                {"Human Resource (HR)", "Human Resource and People Operations"}
+                {"Human Resource (HR)", "Human Resource and People Operations"},
+                {"Meta Ads", "Meta & Paid Social Advertising"},
+                {"Business Development", "Business Development & Client Growth"},
+                {"Team Leader", "Team Leadership & Delivery Management"}
         };
 
         try {

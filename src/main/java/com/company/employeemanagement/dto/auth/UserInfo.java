@@ -2,6 +2,8 @@ package com.company.employeemanagement.dto.auth;
 
 import com.company.employeemanagement.entity.Role;
 
+import java.time.LocalDate;
+
 public class UserInfo {
     private Long id;
     private String employeeId;
@@ -11,6 +13,7 @@ public class UserInfo {
     private String departmentName;
     private String jobTitle;
     private String status;
+    private LocalDate dateOfBirth;
 
     public UserInfo() {}
 
@@ -38,6 +41,9 @@ public class UserInfo {
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
     public static UserInfoBuilder builder() { return new UserInfoBuilder(); }
 
     public static class UserInfoBuilder {
@@ -51,6 +57,7 @@ public class UserInfo {
         public UserInfoBuilder departmentName(String v) { u.departmentName = v; return this; }
         public UserInfoBuilder jobTitle(String v) { u.jobTitle = v; return this; }
         public UserInfoBuilder status(String v) { u.status = v; return this; }
+        public UserInfoBuilder dateOfBirth(LocalDate v) { u.dateOfBirth = v; return this; }
 
         public UserInfo build() { return u; }
     }

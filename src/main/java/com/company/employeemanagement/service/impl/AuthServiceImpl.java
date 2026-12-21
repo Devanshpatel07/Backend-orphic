@@ -112,6 +112,7 @@ public class AuthServiceImpl implements AuthService {
                         .departmentName(user.getDepartment() != null ? user.getDepartment().getName() : null)
                         .jobTitle(user.getJobTitle())
                         .status(user.getStatus().name())
+                        .dateOfBirth(user.getDateOfBirth())
                         .build())
                 .build();
     }

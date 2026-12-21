@@ -14,15 +14,20 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @Builder
 public class UpdateEmployeeRequest {
+    private String employeeId;
     private String name;
     private String email;
     private String phone;
     private Long departmentId;
     private String jobTitle;
     private LocalDate joiningDate;
+    private LocalDate dateOfBirth;
     private EmploymentType employmentType;
     private UserStatus status;
     private String newPassword;
+
+    public String getEmployeeId() { return employeeId; }
+    public void setEmployeeId(String employeeId) { this.employeeId = employeeId; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -41,6 +46,9 @@ public class UpdateEmployeeRequest {
 
     public LocalDate getJoiningDate() { return joiningDate; }
     public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
+
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
 
     public EmploymentType getEmploymentType() { return employmentType; }
     public void setEmploymentType(EmploymentType employmentType) { this.employmentType = employmentType; }

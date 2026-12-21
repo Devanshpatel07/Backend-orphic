@@ -18,6 +18,7 @@ public class EmployeeResponse {
     private String departmentName;
     private String jobTitle;
     private LocalDate joiningDate;
+    private LocalDate dateOfBirth;
     private EmploymentType employmentType;
     private UserStatus status;
     private LocalDateTime createdAt;
@@ -55,6 +56,9 @@ public class EmployeeResponse {
     public LocalDate getJoiningDate() { return joiningDate; }
     public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
 
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
     public EmploymentType getEmploymentType() { return employmentType; }
     public void setEmploymentType(EmploymentType employmentType) { this.employmentType = employmentType; }
 
@@ -82,6 +86,7 @@ public class EmployeeResponse {
         public EmployeeResponseBuilder departmentName(String v) { r.departmentName = v; return this; }
         public EmployeeResponseBuilder jobTitle(String v) { r.jobTitle = v; return this; }
         public EmployeeResponseBuilder joiningDate(LocalDate v) { r.joiningDate = v; return this; }
+        public EmployeeResponseBuilder dateOfBirth(LocalDate v) { r.dateOfBirth = v; return this; }
         public EmployeeResponseBuilder employmentType(EmploymentType v) { r.employmentType = v; return this; }
         public EmployeeResponseBuilder status(UserStatus v) { r.status = v; return this; }
         public EmployeeResponseBuilder createdAt(LocalDateTime v) { r.createdAt = v; return this; }

@@ -48,6 +48,9 @@ public class User {
     @Column(name = "joining_date")
     private LocalDate joiningDate;
 
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "employment_type", length = 20)
     private EmploymentType employmentType = EmploymentType.FULL_TIME;
@@ -67,7 +70,7 @@ public class User {
     public User() {}
 
     public User(Long id, String employeeId, String name, String email, String password, String phone,
-                Role role, Department department, String jobTitle, LocalDate joiningDate,
+                Role role, Department department, String jobTitle, LocalDate joiningDate, LocalDate dateOfBirth,
                 EmploymentType employmentType, UserStatus status, LocalDateTime createdAt, LocalDateTime updatedAt) {
         this.id = id;
         this.employeeId = employeeId;
@@ -79,6 +82,7 @@ public class User {
         this.department = department;
         this.jobTitle = jobTitle;
         this.joiningDate = joiningDate;
+        this.dateOfBirth = dateOfBirth;
         this.employmentType = employmentType;
         this.status = status;
         this.createdAt = createdAt;
@@ -115,6 +119,9 @@ public class User {
     public LocalDate getJoiningDate() { return joiningDate; }
     public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
 
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
     public EmploymentType getEmploymentType() { return employmentType; }
     public void setEmploymentType(EmploymentType employmentType) { this.employmentType = employmentType; }
 
@@ -142,6 +149,7 @@ public class User {
         private Department department;
         private String jobTitle;
         private LocalDate joiningDate;
+        private LocalDate dateOfBirth;
         private EmploymentType employmentType = EmploymentType.FULL_TIME;
         private UserStatus status = UserStatus.ACTIVE;
         private LocalDateTime createdAt;
@@ -157,6 +165,7 @@ public class User {
         public UserBuilder department(Department department) { this.department = department; return this; }
         public UserBuilder jobTitle(String jobTitle) { this.jobTitle = jobTitle; return this; }
         public UserBuilder joiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; return this; }
+        public UserBuilder dateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; return this; }
         public UserBuilder employmentType(EmploymentType employmentType) { this.employmentType = employmentType; return this; }
         public UserBuilder status(UserStatus status) { this.status = status; return this; }
         public UserBuilder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
@@ -164,7 +173,7 @@ public class User {
 
         public User build() {
             return new User(id, employeeId, name, email, password, phone, role, department,
-                    jobTitle, joiningDate, employmentType, status, createdAt, updatedAt);
+                    jobTitle, joiningDate, dateOfBirth, employmentType, status, createdAt, updatedAt);
         }
     }
 }
