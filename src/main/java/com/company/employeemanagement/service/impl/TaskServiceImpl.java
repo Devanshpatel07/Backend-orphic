@@ -200,14 +200,14 @@ public class TaskServiceImpl implements TaskService {
         Task task = findById(id);
         User currentUser = securityUtils.getCurrentUser();
 
-        try {
-            jdbcTemplate.update("UPDATE daily_work SET task_id = NULL WHERE task_id = ?", id);
-            jdbcTemplate.update("UPDATE manager_feedback SET task_id = NULL WHERE task_id = ?", id);
-        } catch (Exception e) {
-            log.debug("Task reference cleanup error: {}", e.getMessage());
-        }
+        // Remove/unlink dependent references before deleting the task row
+        // (task_activity_history has a NOT NULL foreign key to tasks.id).
+        jdbcTemplate.update("DELETE FROM task_activity_history WHERE task_id = ?", id);
+        jdbcTemplate.update("UPDATE daily_work SET task_id = NULL WHERE task_id = ?", id);
+        jdbcTemplate.update("UPDATE manager_feedback SET task_id = NULL WHERE task_id = ?", id);
 
         taskRepository.delete(task);
+        taskRepository.flush();
         auditLogService.log(currentUser, AuditAction.TASK_DELETED, "Task", id, "Task deleted: " + task.getTitle());
     }
 
