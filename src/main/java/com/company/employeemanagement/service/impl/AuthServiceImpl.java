@@ -11,6 +11,7 @@ import com.company.employeemanagement.security.JwtTokenProvider;
 import com.company.employeemanagement.security.SecurityUtils;
 import com.company.employeemanagement.service.AuditLogService;
 import com.company.employeemanagement.service.AuthService;
+import com.company.employeemanagement.service.LocationValidationService;
 import com.company.employeemanagement.util.DateUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -41,6 +42,7 @@ public class AuthServiceImpl implements AuthService {
     private final LoginActivityRepository loginActivityRepository;
     private final SecurityUtils securityUtils;
     private final AuditLogService auditLogService;
+    private final LocationValidationService locationValidationService;
 
     @Value("${jwt.expiration}")
     private long jwtExpirationMs;
@@ -62,11 +64,20 @@ public class AuthServiceImpl implements AuthService {
         // Generate JWT
         String token = jwtTokenProvider.generateTokenForEmail(email);
 
-        // Record login activity — always create a NEW record
-        Boolean isOffice = request.getIsOfficeLocation() == null || Boolean.TRUE.equals(request.getIsOfficeLocation());
-        String locName = isOffice 
-                ? "In Office" 
-                : (request.getLocationName() != null && !request.getLocationName().isBlank() ? request.getLocationName() : "Outside Office");
+        // Verify office vs outside-office status server-side whenever coordinates are supplied
+        boolean isOffice = request.getIsOfficeLocation() == null || Boolean.TRUE.equals(request.getIsOfficeLocation());
+        Double lat = request.getLatitude();
+        Double lng = request.getLongitude();
+        if (lat != null && lng != null && locationValidationService != null) {
+            OfficeLocation office = locationValidationService.getOrCreateDefaultOfficeLocation();
+            double distance = locationValidationService.calculateDistanceMeters(
+                    lat, lng, office.getLatitude(), office.getLongitude()
+            );
+            isOffice = locationValidationService.isWithinRadius(distance, office.getRadiusMeters());
+        }
+        String locName = isOffice
+                ? "In Office"
+                : (request.getLocationName() != null && !request.getLocationName().isBlank() ? request.getLocationName().trim() : "Outside Office");
 
         LoginActivity activity = LoginActivity.builder()
                 .user(user)
@@ -75,8 +86,8 @@ public class AuthServiceImpl implements AuthService {
                 .status(LoginStatus.ACTIVE)
                 .ipAddress(ipAddress)
                 .isOfficeLocation(isOffice)
-                .latitude(isOffice ? null : request.getLatitude())
-                .longitude(isOffice ? null : request.getLongitude())
+                .latitude(isOffice ? null : lat)
+                .longitude(isOffice ? null : lng)
                 .locationName(locName)
                 .build();
         loginActivityRepository.save(activity);
