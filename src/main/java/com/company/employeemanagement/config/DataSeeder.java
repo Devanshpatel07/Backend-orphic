@@ -159,7 +159,8 @@ public class DataSeeder implements CommandLineRunner {
                 {"Human Resource (HR)", "Human Resource and People Operations"},
                 {"Meta Ads", "Meta & Paid Social Advertising"},
                 {"Business Development", "Business Development & Client Growth"},
-                {"Team Leader", "Team Leadership & Delivery Management"}
+                {"Team Leader", "Team Leadership & Delivery Management"},
+                {"Developer", "Software Development & Engineering"}
         };
 
         try {
